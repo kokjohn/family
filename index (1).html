@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Christmas List 2026</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;background:#0b3d26;color:#fff}
+.wrap{max-width:760px;margin:auto;padding:16px}
+h1{margin:8px 0}.card{background:#fff;color:#123;border-radius:14px;padding:14px;margin:12px 0}
+.row{display:flex;gap:10px;align-items:center;padding:8px 4px;border-bottom:1px solid #e5e5e5}
+.row:last-child{border-bottom:0}.num{width:28px;color:#888}.names{flex:1}
+.given .names{text-decoration:line-through;color:#888}
+h2{color:#b8860b;margin:14px 0 4px}button{padding:9px 14px;border:0;border-radius:9px;background:#f2c230;font-weight:600;cursor:pointer}
+button.alt{background:#e8e8e8}input{padding:10px;border:1px solid #ccc;border-radius:9px;width:100%;box-sizing:border-box;margin:5px 0}
+.tabs{display:flex;gap:8px}.muted{color:#cfe8d8}.small{font-size:13px;color:#666}
+</style></head><body><div class="wrap">
+<h1>🎄 Christmas List 2026</h1>
+<div id="login" class="card">
+  <b>Sign in</b>
+  <input id="email" type="email" placeholder="Email">
+  <input id="password" type="password" placeholder="Password">
+  <button onclick="signIn()">Sign in</button>
+  <button class="alt" onclick="signUp()">First time? Create account</button>
+  <p class="small">Only emails on the owner's allowed list can see or change the list.</p>
+  <p id="msg" class="small"></p>
+</div>
+<div id="app" style="display:none">
+  <p class="muted" id="counts"></p>
+  <div class="tabs">
+    <button id="tabYear" onclick="setView('year')">This year's list</button>
+    <button id="tabUpdate" class="alt" onclick="setView('update')">Update list</button>
+    <button class="alt" onclick="signOut()">Sign out</button>
+  </div>
+  <div id="list"></div>
+</div></div>
+<script>
+// ===== FILL THESE TWO IN (Supabase Dashboard > Settings > API) =====
+const SUPABASE_URL = "https://YOUR-PROJECT.supabase.co";
+const SUPABASE_ANON_KEY = "YOUR-ANON-PUBLIC-KEY";
+// ==================================================================
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+let rows = [], view = "year", subscribed = false;
+const $ = id => document.getElementById(id);
+
+async function signIn(){ const {error}=await db.auth.signInWithPassword({email:$("email").value,password:$("password").value});
+  $("msg").textContent = error ? error.message : ""; if(!error) load(); }
+async function signUp(){ const {data,error}=await db.auth.signUp({email:$("email").value,password:$("password").value});
+  $("msg").textContent = error ? error.message
+    : (data.session ? "Account created — you are signed in." : "Account created — check your email to confirm, then sign in.");
+  if(!error && data.session) load(); }
+async function signOut(){ await db.auth.signOut(); location.reload(); }
+function setView(v){ view=v; $("tabYear").className=v==="year"?"":"alt"; $("tabUpdate").className=v==="update"?"":"alt"; render(); }
+
+async function load(){
+  const {data:{session}} = await db.auth.getSession();
+  if(!session) return;
+  $("login").style.display="none"; $("app").style.display="block";
+  const {data,error} = await db.from("households").select("*").order("sort");
+  if(error){ $("list").innerHTML='<div class="card">'+error.message+'</div>'; return; }
+  rows=data; render();
+  // Live updates: re-render whenever anyone changes a row
+  if(!subscribed){ subscribed = true;
+    db.channel("hh").on("postgres_changes",{event:"*",schema:"public",table:"households"},load).subscribe(); }
+}
+async function toggle(id,field,value){
+  await db.from("households").update({[field]:value}).eq("id",id); load();
+}
+function rowHtml(r,showIn){
+  return `<div class="row ${r.given?'given':''}"><span class="num">${r.sort}</span>
+    <span class="names">${r.names}</span>
+    ${showIn?`<label class="small">In <input type="checkbox" ${r.included?'checked':''} onchange="toggle(${r.id},'included',this.checked)"></label>`:""}
+    <label class="small">Given <input type="checkbox" ${r.given?'checked':''} onchange="toggle(${r.id},'given',this.checked)"></label></div>`;
+}
+function render(){
+  const inc=rows.filter(r=>r.included), out=rows.length-inc.length;
+  const given=inc.filter(r=>r.given).length;
+  $("counts").textContent = view==="year"
+    ? `${given} of ${inc.length} households given`
+    : `${inc.length} In · ${out} Out · ${given} given`;
+  let html="";
+  if(view==="year"){
+    const sorted=[...inc].sort((a,b)=>(a.given-b.given)||(a.sort-b.sort));
+    html='<div class="card"><h2>Not given</h2>'+sorted.filter(r=>!r.given).map(r=>rowHtml(r,false)).join("")+
+         '<h2>Given</h2>'+sorted.filter(r=>r.given).map(r=>rowHtml(r,false)).join("")+'</div>';
+  } else {
+    for(const sec of ["Cell group","Others"])
+      html+=`<div class="card"><h2>${sec}</h2>`+rows.filter(r=>r.section===sec).map(r=>rowHtml(r,true)).join("")+'</div>';
+  }
+  $("list").innerHTML=html;
+}
+load();
+</script></body></html>
